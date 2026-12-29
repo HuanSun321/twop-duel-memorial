@@ -1,0 +1,13 @@
+{
+  "appId": "com.memorial.twopduel",
+  "appName": "双人对战纪念版",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "backgroundColor": "#F3F6FC",
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <clipPath id="rounded">
+      <rect x="6" y="6" width="244" height="244" rx="52"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#rounded)">
+    <polygon points="0,0 256,0 0,256" fill="#2575FF"/>
+    <polygon points="256,0 256,256 0,256" fill="#FF3B4E"/>
+    <g transform="translate(128 128) rotate(35)">
+      <rect x="-56" y="-94" width="112" height="188" rx="18" fill="#14182B"/>
+      <rect x="-45" y="-82" width="90" height="164" rx="10" fill="#1DBA84"/>
+      <rect x="-2" y="-82" width="4" height="164" fill="#FFFFFF" opacity="0.55"/>
+      <rect x="-45" y="-5" width="90" height="10" fill="#14182B"/>
+      <rect x="-45" y="-2" width="90" height="4" fill="#FFFFFF"/>
+      <line x1="2" y1="-55" x2="22" y2="-74" stroke="#14182B" stroke-width="11" stroke-linecap="round"/>
+      <line x1="2" y1="-55" x2="22" y2="-74" stroke="#925C34" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="-8" cy="-44" r="20" fill="#2575FF" stroke="#14182B" stroke-width="5"/>
+      <line x1="-2" y1="55" x2="-22" y2="74" stroke="#14182B" stroke-width="11" stroke-linecap="round"/>
+      <line x1="-2" y1="55" x2="-22" y2="74" stroke="#925C34" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="8" cy="44" r="20" fill="#FF3B4E" stroke="#14182B" stroke-width="5"/>
+      <line x1="5" y1="26" x2="15" y2="-8" stroke="#FFEC80" stroke-width="11" stroke-linecap="round" opacity="0.6"/>
+      <circle cx="15" cy="-9" r="11" fill="#FFD60A" stroke="#14182B" stroke-width="4.5"/>
+    </g>
+    <circle cx="48" cy="206" r="7" fill="#FFD640"/>
+    <circle cx="208" cy="50" r="7" fill="#FFD640"/>
+  </g>
+</svg>

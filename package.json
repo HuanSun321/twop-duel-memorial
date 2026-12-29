@@ -1,0 +1,19 @@
+{
+  "name": "twop-duel-memorial",
+  "version": "1.0.0",
+  "private": true,
+  "description": "双人对战 · 纪念版 — 纯净无广告、离线可玩的 16 合 1 双人同屏小游戏合集 (PWA + Capacitor Android)",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev-server.mjs",
+    "icons": "node scripts/generate-icons.mjs",
+    "cap:add": "npx cap add android",
+    "cap:sync": "npx cap sync android",
+    "cap:open": "npx cap open android"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  }
+}
