@@ -2,7 +2,9 @@ import { createCanvasHost } from '../engine/canvasHost.js';
 import { audio } from '../audio.js';
 
 export function createAirHockey(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish } = opts;
+  const { mode: rawMode, difficulty, onScoreChange, onFinish, net: netClient, localRole } = opts;
+  const isOnline = rawMode === 'online' && !!netClient;
+  const mode = isOnline ? '2p' : rawMode;
   const TARGET = 5;
   const W = 420, H = 740;
   const GOAL_W = 152;
@@ -88,7 +90,11 @@ export function createAirHockey(container, opts) {
 
     if (redScore >= TARGET || blueScore >= TARGET) {
       finished = true;
-      setTimeout(() => onFinish({ winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore }), 500);
+      const res = { winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore };
+      setTimeout(() => {
+        if (isOnline) netClient.send('fin', res);
+        onFinish(res);
+      }, 500);
       return;
     }
     resetPuck(scorer === 'red' ? 'blue' : 'red');
@@ -96,6 +102,27 @@ export function createAirHockey(container, opts) {
   }
 
   const host = createCanvasHost(container, {
+    net: isOnline ? {
+      client: netClient,
+      role: localRole,
+      flipGuest: true,
+      pack: () => [
+        Math.round(red.x), Math.round(red.y),
+        Math.round(blue.x), Math.round(blue.y),
+        Math.round(puck.x), Math.round(puck.y),
+        redScore, blueScore
+      ],
+      unpack: (s) => {
+        if (!Array.isArray(s)) return;
+        [red.x, red.y, blue.x, blue.y, puck.x, puck.y] = s;
+        if (s[6] !== redScore || s[7] !== blueScore) {
+          redScore = s[6]; blueScore = s[7];
+          onScoreChange(redScore, blueScore);
+          audio.score();
+        }
+      },
+      onRemoteFinish: (res) => { finished = true; onFinish(res); }
+    } : null,
     onPointerDown(ptr) {
       if (mode === '2p' && ptr.y < H / 2 && blue.ptrId === null) {
         blue.ptrId = ptr.id;

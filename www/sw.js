@@ -1,4 +1,4 @@
-const CACHE_NAME = 'twop-duel-v3';
+const CACHE_NAME = 'twop-duel-v4';
 
 const ASSETS = [
   './',
@@ -14,6 +14,8 @@ const ASSETS = [
   './js/store.js',
   './js/icons.js',
   './js/registry.js',
+  './js/netConfig.js',
+  './js/net.js',
   './js/engine/art.js',
   './js/engine/particles.js',
   './js/engine/canvasHost.js',

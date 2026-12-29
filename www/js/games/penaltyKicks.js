@@ -2,7 +2,9 @@ import { createCanvasHost } from '../engine/canvasHost.js';
 import { audio } from '../audio.js';
 
 export function createPenaltyKicks(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish } = opts;
+  const { mode: rawMode, difficulty, onScoreChange, onFinish, net: netClient, localRole } = opts;
+  const isOnline = rawMode === 'online' && !!netClient;
+  const mode = isOnline ? '2p' : rawMode;
   const W = 420, H = 740;
   const GOAL_L = 56, GOAL_R = W - 56, GOAL_Y = 128, GOAL_H = 126;
   const BALL_START = { x: W / 2, y: 558 };
@@ -27,7 +29,11 @@ export function createPenaltyKicks(container, opts) {
     if (redPips.length >= 5 && bluePips.length >= 5 && redPips.length === bluePips.length) {
       if (redScore !== blueScore) {
         finished = true;
-        setTimeout(() => onFinish({ winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore }), 550);
+        const res = { winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore };
+        setTimeout(() => {
+          if (isOnline) netClient.send('fin', res);
+          onFinish(res);
+        }, 550);
         return true;
       }
     }
@@ -59,8 +65,42 @@ export function createPenaltyKicks(container, opts) {
   }
 
   const host = createCanvasHost(container, {
+    net: isOnline ? {
+      client: netClient,
+      role: localRole,
+      flipGuest: false,
+      pack: () => [
+        kicker, phase, Number(aimAngle.toFixed(2)),
+        Math.round(keeperX), Math.round(keeperTargetX),
+        [Math.round(ball.x), Math.round(ball.y), Number((ball.t || 0).toFixed(2))],
+        redPips, bluePips, redScore, blueScore
+      ],
+      unpack: (s) => {
+        if (!Array.isArray(s)) return;
+        kicker = s[0]; phase = s[1]; aimAngle = s[2];
+        keeperX = s[3]; keeperTargetX = s[4];
+        ball.x = s[5][0]; ball.y = s[5][1]; ball.t = s[5][2];
+        redPips = s[6]; bluePips = s[7];
+        if (s[8] !== redScore || s[9] !== blueScore) {
+          redScore = s[8]; blueScore = s[9];
+          onScoreChange(redScore, blueScore);
+          audio.score();
+        }
+      },
+      onRemoteFinish: (res) => { finished = true; onFinish(res); }
+    } : null,
     onPointerDown(ptr) {
       if (phase !== 'aim' && phase !== 'fly') return;
+      if (isOnline) {
+        const actor = ptr.remote ? 'blue' : 'red';
+        if (kicker === actor && phase === 'aim') {
+          shoot(BALL_START.x + Math.sin(aimAngle) * 165);
+        } else if (kicker !== actor) {
+          keeperPtrId = ptr.id;
+          keeperTargetX = Math.max(GOAL_L + 26, Math.min(GOAL_R - 26, ptr.x));
+        }
+        return;
+      }
       if (mode === '2p') {
         if (ptr.y < H * 0.48) {
           keeperPtrId = ptr.id;

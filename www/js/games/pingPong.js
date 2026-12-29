@@ -3,7 +3,9 @@ import { audio } from '../audio.js';
 import { INK } from '../engine/art.js';
 
 export function createPingPong(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish } = opts;
+  const { mode: rawMode, difficulty, onScoreChange, onFinish, net: netClient, localRole } = opts;
+  const isOnline = rawMode === 'online' && !!netClient;
+  const mode = isOnline ? '2p' : rawMode;
   const TARGET = 5;
   const W = 420, H = 740;
   const PADDLE_W = 92, PADDLE_H = 18;
@@ -49,8 +51,10 @@ export function createPingPong(container, opts) {
 
     if (redScore >= TARGET || blueScore >= TARGET) {
       finished = true;
+      const res = { winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore };
       setTimeout(() => {
-        onFinish({ winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore });
+        if (isOnline) netClient.send('fin', res);
+        onFinish(res);
       }, 450);
       return;
     }
@@ -90,6 +94,30 @@ export function createPingPong(container, opts) {
   }
 
   const host = createCanvasHost(container, {
+    net: isOnline ? {
+      client: netClient,
+      role: localRole,
+      flipGuest: true,
+      pack: () => [
+        Math.round(red.x), Math.round(red.y),
+        Math.round(blue.x), Math.round(blue.y),
+        Math.round(ball.x), Math.round(ball.y),
+        rally, Number(serveDelay.toFixed(2)),
+        redScore, blueScore
+      ],
+      unpack: (s) => {
+        if (!Array.isArray(s)) return;
+        [red.x, red.y, blue.x, blue.y, ball.x, ball.y, rally, serveDelay] = s;
+        if (s[8] !== redScore || s[9] !== blueScore) {
+          redScore = s[8]; blueScore = s[9];
+          onScoreChange(redScore, blueScore);
+          audio.score();
+        }
+        ball.trail.push({ x: ball.x, y: ball.y });
+        if (ball.trail.length > 8) ball.trail.shift();
+      },
+      onRemoteFinish: (res) => { finished = true; onFinish(res); }
+    } : null,
     onPointerDown(ptr) {
       if (mode === '2p' && ptr.y < H / 2 && blue.ptrId === null) {
         blue.ptrId = ptr.id;

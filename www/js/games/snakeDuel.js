@@ -2,7 +2,9 @@ import { createCanvasHost } from '../engine/canvasHost.js';
 import { audio } from '../audio.js';
 
 export function createSnakeDuel(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish } = opts;
+  const { mode: rawMode, difficulty, onScoreChange, onFinish, net: netClient, localRole } = opts;
+  const isOnline = rawMode === 'online' && !!netClient;
+  const mode = isOnline ? '2p' : rawMode;
   const TARGET = 3;
   const W = 420, H = 740;
   const COLS = 20, ROWS = 24;
@@ -122,7 +124,11 @@ export function createSnakeDuel(container, opts) {
 
     if (redScore >= TARGET || blueScore >= TARGET) {
       finished = true;
-      setTimeout(() => onFinish({ winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore }), 520);
+      const res = { winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore };
+      setTimeout(() => {
+        if (isOnline) netClient.send('fin', res);
+        onFinish(res);
+      }, 520);
     } else {
       roundPause = 1.05;
     }
@@ -167,6 +173,31 @@ export function createSnakeDuel(container, opts) {
   }
 
   const host = createCanvasHost(container, {
+    net: isOnline ? {
+      client: netClient,
+      role: localRole,
+      flipGuest: true,
+      pack: () => [
+        red.body.map((c) => [c.x, c.y]), [red.dir.x, red.dir.y],
+        blue.body.map((c) => [c.x, c.y]), [blue.dir.x, blue.dir.y],
+        apples.map((a) => [a.x, a.y, a.golden ? 1 : 0]),
+        redScore, blueScore
+      ],
+      unpack: (s) => {
+        if (!Array.isArray(s)) return;
+        red.body = s[0].map(([x, y]) => ({ x, y }));
+        red.dir = { x: s[1][0], y: s[1][1] };
+        blue.body = s[2].map(([x, y]) => ({ x, y }));
+        blue.dir = { x: s[3][0], y: s[3][1] };
+        apples = s[4].map(([x, y, g]) => ({ x, y, golden: !!g }));
+        if (s[5] !== redScore || s[6] !== blueScore) {
+          redScore = s[5]; blueScore = s[6];
+          onScoreChange(redScore, blueScore);
+          audio.score();
+        }
+      },
+      onRemoteFinish: (res) => { finished = true; onFinish(res); }
+    } : null,
     onPointerDown(ptr) {
       if (ptr.y > H / 2) {
         if (ptr.x < W / 2) turnLeft(red);

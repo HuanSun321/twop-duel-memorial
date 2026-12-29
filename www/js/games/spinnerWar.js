@@ -2,7 +2,9 @@ import { createCanvasHost } from '../engine/canvasHost.js';
 import { audio } from '../audio.js';
 
 export function createSpinnerWar(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish } = opts;
+  const { mode: rawMode, difficulty, onScoreChange, onFinish, net: netClient, localRole } = opts;
+  const isOnline = rawMode === 'online' && !!netClient;
+  const mode = isOnline ? '2p' : rawMode;
   const TARGET = 3;
   const W = 420, H = 740;
   const CX = W / 2, CY = H / 2;
@@ -37,13 +39,37 @@ export function createSpinnerWar(container, opts) {
 
     if (redScore >= TARGET || blueScore >= TARGET) {
       finished = true;
-      setTimeout(() => onFinish({ winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore }), 550);
+      const res = { winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore };
+      setTimeout(() => {
+        if (isOnline) netClient.send('fin', res);
+        onFinish(res);
+      }, 550);
     } else {
       roundPause = 1.05;
     }
   }
 
   const host = createCanvasHost(container, {
+    net: isOnline ? {
+      client: netClient,
+      role: localRole,
+      flipGuest: true,
+      pack: () => [
+        Math.round(red.x), Math.round(red.y), Number(red.angle.toFixed(2)),
+        Math.round(blue.x), Math.round(blue.y), Number(blue.angle.toFixed(2)),
+        Math.round(ringR), redScore, blueScore
+      ],
+      unpack: (s) => {
+        if (!Array.isArray(s)) return;
+        [red.x, red.y, red.angle, blue.x, blue.y, blue.angle, ringR] = s;
+        if (s[7] !== redScore || s[8] !== blueScore) {
+          redScore = s[7]; blueScore = s[8];
+          onScoreChange(redScore, blueScore);
+          audio.score();
+        }
+      },
+      onRemoteFinish: (res) => { finished = true; onFinish(res); }
+    } : null,
     onPointerDown(ptr) {
       if (mode === '2p' && ptr.y < H / 2 && blue.ptrId === null) {
         blue.ptrId = ptr.id;

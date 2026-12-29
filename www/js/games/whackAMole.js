@@ -2,7 +2,9 @@ import { createCanvasHost } from '../engine/canvasHost.js';
 import { audio } from '../audio.js';
 
 export function createWhackAMole(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish } = opts;
+  const { mode: rawMode, difficulty, onScoreChange, onFinish, net: netClient, localRole } = opts;
+  const isOnline = rawMode === 'online' && !!netClient;
+  const mode = isOnline ? '2p' : rawMode;
   const W = 420, H = 740;
   const DURATION = 30;
   const HOLE_R = 40;
@@ -84,6 +86,29 @@ export function createWhackAMole(container, opts) {
   }
 
   const host = createCanvasHost(container, {
+    net: isOnline ? {
+      client: netClient,
+      role: localRole,
+      flipGuest: true,
+      pack: () => [
+        Number(timeLeft.toFixed(1)),
+        redHoles.map((h) => [h.kind, Number(h.pop.toFixed(2))]),
+        blueHoles.map((h) => [h.kind, Number(h.pop.toFixed(2))]),
+        redScore, blueScore
+      ],
+      unpack: (s) => {
+        if (!Array.isArray(s)) return;
+        timeLeft = s[0];
+        s[1].forEach(([kind, pop], i) => { redHoles[i].kind = kind; redHoles[i].pop = pop; });
+        s[2].forEach(([kind, pop], i) => { blueHoles[i].kind = kind; blueHoles[i].pop = pop; });
+        if (s[3] !== redScore || s[4] !== blueScore) {
+          redScore = s[3]; blueScore = s[4];
+          onScoreChange(redScore, blueScore);
+          audio.pop();
+        }
+      },
+      onRemoteFinish: (res) => { finished = true; onFinish(res); }
+    } : null,
     onPointerDown(ptr) {
       if (ptr.y > H / 2) {
         for (let i = 0; i < redHoles.length; i++) {
@@ -111,7 +136,11 @@ export function createWhackAMole(container, opts) {
         finished = true;
         audio.victory();
         const winner = redScore > blueScore ? 'red' : blueScore > redScore ? 'blue' : 'draw';
-        setTimeout(() => onFinish({ winner, redScore, blueScore }), 420);
+        const res = { winner, redScore, blueScore };
+        setTimeout(() => {
+          if (isOnline) netClient.send('fin', res);
+          onFinish(res);
+        }, 420);
         return;
       }
 

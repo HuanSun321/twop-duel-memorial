@@ -2,7 +2,9 @@ import { createCanvasHost } from '../engine/canvasHost.js';
 import { audio } from '../audio.js';
 
 export function createSumo(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish } = opts;
+  const { mode: rawMode, difficulty, onScoreChange, onFinish, net: netClient, localRole } = opts;
+  const isOnline = rawMode === 'online' && !!netClient;
+  const mode = isOnline ? '2p' : rawMode;
   const TARGET = 3;
   const W = 420, H = 740;
   const CX = W / 2, CY = H / 2;
@@ -35,13 +37,38 @@ export function createSumo(container, opts) {
 
     if (redScore >= TARGET || blueScore >= TARGET) {
       finished = true;
-      setTimeout(() => onFinish({ winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore }), 550);
+      const res = { winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore };
+      setTimeout(() => {
+        if (isOnline) netClient.send('fin', res);
+        onFinish(res);
+      }, 550);
     } else {
       roundPause = 1.05;
     }
   }
 
   const host = createCanvasHost(container, {
+    net: isOnline ? {
+      client: netClient,
+      role: localRole,
+      flipGuest: true,
+      pack: () => [
+        Math.round(red.x), Math.round(red.y), Number(red.angle.toFixed(2)), red.holding ? 1 : 0,
+        Math.round(blue.x), Math.round(blue.y), Number(blue.angle.toFixed(2)), blue.holding ? 1 : 0,
+        redScore, blueScore
+      ],
+      unpack: (s) => {
+        if (!Array.isArray(s)) return;
+        red.x = s[0]; red.y = s[1]; red.angle = s[2]; red.holding = !!s[3];
+        blue.x = s[4]; blue.y = s[5]; blue.angle = s[6]; blue.holding = !!s[7];
+        if (s[8] !== redScore || s[9] !== blueScore) {
+          redScore = s[8]; blueScore = s[9];
+          onScoreChange(redScore, blueScore);
+          audio.score();
+        }
+      },
+      onRemoteFinish: (res) => { finished = true; onFinish(res); }
+    } : null,
     onPointerDown(ptr) {
       if (mode === '2p' && ptr.y < H / 2) {
         blue.ptrId = ptr.id;

@@ -3,7 +3,9 @@ import { audio } from '../audio.js';
 const N = 4; // 4x4 boxes, 5x5 dots
 
 export function createDotsBoxes(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish, redName, blueName } = opts;
+  const { mode, difficulty, onScoreChange, onFinish, redName, blueName, net, localRole = 'red' } = opts;
+  const isOnline = mode === 'online' && !!net;
+  const myRole = isOnline ? localRole : 'red';
   const hLines = Array.from({ length: N + 1 }, () => Array(N).fill(null));
   const vLines = Array.from({ length: N }, () => Array(N + 1).fill(null));
   const boxes = Array.from({ length: N }, () => Array(N).fill(null));
@@ -157,7 +159,10 @@ export function createDotsBoxes(container, opts) {
       el.addEventListener('click', () => {
         if (finished || paused || locked) return;
         if (mode === 'ai' && turn === 'blue') return;
-        playEdge(el.dataset.type, Number(el.dataset.r), Number(el.dataset.c));
+        if (isOnline && turn !== myRole) return;
+        const type = el.dataset.type, r = Number(el.dataset.r), c = Number(el.dataset.c);
+        if (isOnline) net.send('g_act', { type, r, c });
+        playEdge(type, r, c);
       });
     });
   }
@@ -207,6 +212,12 @@ export function createDotsBoxes(container, opts) {
     }
   }
 
+  const unsubNet = isOnline ? net.onMessage((type, data) => {
+    if (type === 'g_act' && data && (data.type === 'h' || data.type === 'v')) {
+      playEdge(data.type, data.r, data.c);
+    }
+  }) : null;
+
   render();
 
   return {
@@ -219,6 +230,7 @@ export function createDotsBoxes(container, opts) {
     },
     destroy() {
       finished = true;
+      if (unsubNet) unsubNet();
       pendingCallbacks = [];
       timers.forEach(clearTimeout);
     }

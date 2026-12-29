@@ -11,6 +11,8 @@ import {
   resetStats
 } from './store.js';
 import { audio, unlockAudio } from './audio.js';
+import { OnlineRoom, generateRoomCode } from './net.js';
+import { SHARE_BASE_URL } from './netConfig.js';
 
 // Register Service Worker for offline PWA support
 if ('serviceWorker' in navigator) {
@@ -44,6 +46,11 @@ const dialogTournament = document.getElementById('dialog-tournament');
 const dialogPause = document.getElementById('dialog-pause');
 const dialogResult = document.getElementById('dialog-result');
 const dialogSettings = document.getElementById('dialog-settings');
+const dialogOnline = document.getElementById('dialog-online');
+const onlineEmoteBar = document.getElementById('online-emote-bar');
+const emoteToastLayer = document.getElementById('emote-toast-layer');
+
+const onlineRoom = new OnlineRoom();
 
 // App State
 let activeCategory = 'all';
@@ -69,6 +76,18 @@ function showScreen(el) {
 
 function getDisplayNames(mode) {
   const s = getSettings();
+  if (mode === 'online' && onlineRoom.isJoined()) {
+    if (onlineRoom.role === 'red') {
+      return {
+        redName: onlineRoom.name || s.redName || '房主',
+        blueName: onlineRoom.peerName || '朋友'
+      };
+    }
+    return {
+      redName: onlineRoom.peerName || '房主',
+      blueName: onlineRoom.name || s.blueName || '朋友'
+    };
+  }
   return {
     redName: s.redName || '红方',
     blueName: mode === 'ai' ? 'AI' : (s.blueName || '蓝方')
@@ -157,17 +176,20 @@ function destroyActiveGame() {
   }
   activeSession = null;
   gameStage.innerHTML = '';
+  onlineEmoteBar.classList.add('hidden');
 }
 
 function startGame(game, mode, difficulty) {
   destroyActiveGame();
   const { redName, blueName } = getDisplayNames(mode);
+  const isOnline = mode === 'online' && onlineRoom.isJoined();
 
   hudBlueLabel.textContent = blueName;
   hudRedLabel.textContent = redName;
   hudBlueScore.textContent = '0';
   hudRedScore.textContent = '0';
   hudGameTitle.textContent = game.name;
+  onlineEmoteBar.classList.toggle('hidden', !isOnline);
 
   if (tournament) {
     hudCupBadge.textContent = `${tournament.index + 1}/${tournament.rounds}`;
@@ -185,6 +207,8 @@ function startGame(game, mode, difficulty) {
     difficulty,
     redName,
     blueName,
+    net: isOnline ? onlineRoom : null,
+    localRole: isOnline ? onlineRoom.role : 'red',
     onScoreChange(r, b) {
       if (!activeSession || activeSession.token !== token) return;
       hudRedScore.textContent = String(r);
@@ -295,12 +319,29 @@ function handleGameFinish(game, mode, difficulty, { winner, redScore, blueScore 
     cupArea.classList.add('hidden');
     trophyEl.textContent = winner === 'draw' ? '🤝' : '🏆';
     titleEl.textContent = winner === 'draw' ? '势均力敌 · 平局！' : `${winner === 'red' ? redName : blueName} 获胜！`;
-    subEl.textContent = `${game.name} · ${mode === 'ai' ? `单人 AI (${difficulty === 'easy' ? '简单' : difficulty === 'hard' ? '困难' : '普通'})` : '双人同屏对战'}`;
-    primaryBtn.textContent = '再来一局';
-    primaryBtn.onclick = () => {
-      dialogResult.close();
-      startGame(game, mode, difficulty);
-    };
+    subEl.textContent = `${game.name} · ${mode === 'online' ? '远程联机对战' : mode === 'ai' ? `单人 AI (${difficulty === 'easy' ? '简单' : difficulty === 'hard' ? '困难' : '普通'})` : '双人同屏对战'}`;
+    if (mode === 'online' && onlineRoom.role === 'blue') {
+      primaryBtn.textContent = '回到联机房间等待';
+      primaryBtn.onclick = () => {
+        dialogResult.close();
+        destroyActiveGame();
+        showScreen(screenHome);
+        openOnlineDialog();
+      };
+    } else if (mode === 'online' && onlineRoom.role === 'red') {
+      primaryBtn.textContent = '再来一局';
+      primaryBtn.onclick = () => {
+        dialogResult.close();
+        onlineRoom.send('start_game', { gameId: game.id });
+        startGame(game, 'online', selectedDifficulty);
+      };
+    } else {
+      primaryBtn.textContent = '再来一局';
+      primaryBtn.onclick = () => {
+        dialogResult.close();
+        startGame(game, mode, difficulty);
+      };
+    }
   }
 
   dialogResult.showModal();
@@ -428,7 +469,7 @@ document.querySelectorAll('[data-close]').forEach((btn) => {
 });
 
 // Backdrop light-dismiss for setup/settings dialogs
-[dialogMode, dialogTournament, dialogSettings].forEach((dlg) => {
+[dialogMode, dialogTournament, dialogSettings, dialogOnline].forEach((dlg) => {
   dlg.addEventListener('click', (e) => {
     if (e.target === dlg) dlg.close();
   });
@@ -669,3 +710,218 @@ document.getElementById('btn-reset-stats').addEventListener('click', () => {
 // Init
 refreshHomeBanner();
 renderGameGrid();
+
+// ============ ONLINE MULTIPLAYER ORCHESTRATION ============
+const homeOnlineBtn = document.getElementById('btn-open-online');
+const homeOnlineSub = document.getElementById('home-online-sub');
+const homeOnlineBadge = document.getElementById('home-online-badge');
+const onlineDisconnectedEl = document.getElementById('online-disconnected');
+const onlineConnectedEl = document.getElementById('online-connected');
+const onlineErrEl = document.getElementById('online-error-msg');
+const onlineConnDot = document.getElementById('online-conn-dot');
+const onlineConnText = document.getElementById('online-conn-text');
+const onlinePingBadge = document.getElementById('online-ping-badge');
+const opHostName = document.getElementById('op-host-name');
+const opGuestName = document.getElementById('op-guest-name');
+const onlineHostPanel = document.getElementById('online-host-panel');
+const onlineGuestPanel = document.getElementById('online-guest-panel');
+const onlineGameGrid = document.getElementById('online-game-grid');
+const inputOnlineNick = document.getElementById('input-online-nick');
+const inputRoomCode = document.getElementById('input-room-code');
+
+function showEmoteToast(emoji, senderName) {
+  const el = document.createElement('div');
+  el.className = 'emote-toast';
+  el.innerHTML = `${emoji}<span>${senderName}</span>`;
+  emoteToastLayer.appendChild(el);
+  audio.pop();
+  setTimeout(() => el.remove(), 1550);
+}
+
+function renderOnlineGamePicker() {
+  onlineGameGrid.innerHTML = '';
+  const canStart = onlineRoom.isJoined() && onlineRoom.peerConnected;
+  for (const g of GAMES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'online-pick-btn';
+    btn.disabled = !canStart;
+    btn.innerHTML = `${GAME_ICONS[g.id] || ''}<span>${g.name}</span>`;
+    btn.addEventListener('click', () => {
+      if (!onlineRoom.isJoined() || !onlineRoom.peerConnected) return;
+      audio.go();
+      tournament = null;
+      dialogOnline.close();
+      onlineRoom.send('start_game', { gameId: g.id });
+      startGame(g, 'online', selectedDifficulty);
+    });
+    onlineGameGrid.appendChild(btn);
+  }
+}
+
+function refreshOnlineUI() {
+  const joined = onlineRoom.status === 'joined';
+  const connecting = onlineRoom.status === 'connecting';
+
+  homeOnlineBtn.classList.toggle('is-connected', joined && onlineRoom.peerConnected);
+  if (joined && onlineRoom.peerConnected) {
+    homeOnlineSub.textContent = `已与 ${onlineRoom.peerName || '朋友'} 连线 · 房间 #${onlineRoom.code}`;
+    homeOnlineBadge.textContent = '开黑中';
+  } else if (joined) {
+    homeOnlineSub.textContent = `等待朋友加入 · 房间 #${onlineRoom.code}`;
+    homeOnlineBadge.textContent = '等待中';
+  } else {
+    homeOnlineSub.textContent = '跨平台互通 · 安卓 ↔ iPhone 输房间号开黑';
+    homeOnlineBadge.textContent = '联机 ›';
+  }
+
+  onlineDisconnectedEl.classList.toggle('hidden', joined || connecting);
+  onlineConnectedEl.classList.toggle('hidden', !(joined || connecting));
+
+  if (joined || connecting) {
+    document.getElementById('online-room-code-val').textContent = onlineRoom.code || '------';
+    onlineConnDot.className = 'conn-dot' + (onlineRoom.peerConnected ? ' is-ok' : '');
+    onlineConnText.textContent = connecting
+      ? '正在连接联机服务…'
+      : onlineRoom.peerConnected
+        ? '双方已连线！'
+        : '等待朋友输入房间号加入…';
+
+    if (onlineRoom.role === 'red') {
+      opHostName.textContent = onlineRoom.name;
+      opGuestName.textContent = onlineRoom.peerConnected ? (onlineRoom.peerName || '朋友') : '等待加入…';
+      onlineHostPanel.classList.remove('hidden');
+      onlineGuestPanel.classList.add('hidden');
+      renderOnlineGamePicker();
+    } else {
+      opHostName.textContent = onlineRoom.peerConnected ? (onlineRoom.peerName || '房主') : '连接房主中…';
+      opGuestName.textContent = onlineRoom.name;
+      onlineHostPanel.classList.add('hidden');
+      onlineGuestPanel.classList.remove('hidden');
+    }
+
+    if (onlineRoom.rttMs !== null && onlineRoom.peerConnected) {
+      onlinePingBadge.textContent = `${onlineRoom.rttMs} ms`;
+      onlinePingBadge.classList.remove('hidden');
+    } else {
+      onlinePingBadge.classList.add('hidden');
+    }
+  }
+}
+
+onlineRoom.setUICallbacks({
+  onStatus(status, msg) {
+    if (status === 'error' || status === 'closed') {
+      onlineErrEl.textContent = msg || '连接中断，请重试';
+      onlineErrEl.classList.remove('hidden');
+    } else {
+      onlineErrEl.classList.add('hidden');
+    }
+    refreshOnlineUI();
+  },
+  onPeerChange({ connected, peerName }) {
+    refreshOnlineUI();
+    if (connected) {
+      audio.pop();
+      showEmoteToast('👋', `${peerName} 已加入`);
+    }
+  },
+  onPing() {
+    refreshOnlineUI();
+  },
+  onMessage(type, data) {
+    if (type === 'start_game' && data && data.gameId && GAME_MAP[data.gameId]) {
+      tournament = null;
+      if (dialogOnline.open) dialogOnline.close();
+      if (dialogResult.open) dialogResult.close();
+      if (dialogPause.open) dialogPause.close();
+      audio.go();
+      startGame(GAME_MAP[data.gameId], 'online', selectedDifficulty);
+    } else if (type === 'emote' && data && data.emoji) {
+      showEmoteToast(data.emoji, onlineRoom.peerName || '朋友');
+    } else if (type === 'back_room') {
+      if (dialogResult.open) dialogResult.close();
+      destroyActiveGame();
+      showScreen(screenHome);
+      openOnlineDialog();
+    }
+  }
+});
+
+function openOnlineDialog() {
+  const s = getSettings();
+  if (!inputOnlineNick.value.trim()) {
+    inputOnlineNick.value = onlineRoom.role === 'blue' ? s.blueName : s.redName;
+  }
+  refreshOnlineUI();
+  dialogOnline.showModal();
+}
+
+homeOnlineBtn.addEventListener('click', () => {
+  unlockAudio();
+  audio.tap();
+  openOnlineDialog();
+});
+
+document.getElementById('btn-create-room').addEventListener('click', () => {
+  unlockAudio();
+  audio.tap();
+  const nick = inputOnlineNick.value.trim() || getSettings().redName || '房主';
+  updateSettings({ redName: nick });
+  const code = generateRoomCode();
+  onlineRoom.join({ code, role: 'red', name: nick });
+  refreshOnlineUI();
+});
+
+document.getElementById('btn-join-room').addEventListener('click', () => {
+  unlockAudio();
+  const code = inputRoomCode.value.replace(/\D/g, '');
+  if (code.length !== 6) {
+    onlineErrEl.textContent = '请输入 6 位数字房间号';
+    onlineErrEl.classList.remove('hidden');
+    audio.wrong();
+    return;
+  }
+  audio.tap();
+  const nick = inputOnlineNick.value.trim() || getSettings().blueName || '朋友';
+  updateSettings({ blueName: nick });
+  onlineRoom.join({ code, role: 'blue', name: nick });
+  refreshOnlineUI();
+});
+
+document.getElementById('btn-copy-invite').addEventListener('click', async () => {
+  if (!onlineRoom.code) return;
+  const base = location.protocol.startsWith('http') && !location.hostname.includes('localhost')
+    ? `${location.origin}${location.pathname}`
+    : SHARE_BASE_URL;
+  const link = `${base}?room=${onlineRoom.code}`;
+  try {
+    await navigator.clipboard.writeText(link);
+    showEmoteToast('📋', '已复制邀请链接');
+  } catch {
+    prompt('复制下方链接发给朋友：', link);
+  }
+});
+
+document.getElementById('btn-leave-room').addEventListener('click', () => {
+  audio.tap();
+  onlineRoom.leave();
+  refreshOnlineUI();
+  dialogOnline.close();
+});
+
+document.querySelectorAll('.emote-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const emoji = btn.dataset.emote;
+    if (!emoji || !onlineRoom.isJoined()) return;
+    onlineRoom.send('emote', { emoji });
+    showEmoteToast(emoji, '我');
+  });
+});
+
+// Auto-open join dialog when opened from ?room=XXXXXX link
+const urlRoom = new URLSearchParams(location.search).get('room');
+if (urlRoom && /^\d{6}$/.test(urlRoom)) {
+  inputRoomCode.value = urlRoom;
+  setTimeout(() => openOnlineDialog(), 250);
+}

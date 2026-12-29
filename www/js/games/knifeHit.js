@@ -2,7 +2,9 @@ import { createCanvasHost } from '../engine/canvasHost.js';
 import { audio } from '../audio.js';
 
 export function createKnifeHit(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish } = opts;
+  const { mode: rawMode, difficulty, onScoreChange, onFinish, net: netClient, localRole } = opts;
+  const isOnline = rawMode === 'online' && !!netClient;
+  const mode = isOnline ? '2p' : rawMode;
   const TARGET = 10;
   const W = 420, H = 740;
   const CX = W / 2, CY = H / 2;
@@ -26,7 +28,11 @@ export function createKnifeHit(container, opts) {
     if (finished) return;
     finished = true;
     audio.score();
-    setTimeout(() => onFinish({ winner, redScore, blueScore }), 500);
+    const res = { winner, redScore, blueScore };
+    setTimeout(() => {
+      if (isOnline) netClient.send('fin', res);
+      onFinish(res);
+    }, 500);
   }
 
   function throwKnife(side) {
@@ -49,6 +55,31 @@ export function createKnifeHit(container, opts) {
   }
 
   const host = createCanvasHost(container, {
+    net: isOnline ? {
+      client: netClient,
+      role: localRole,
+      flipGuest: true,
+      pack: () => [
+        Number(logAngle.toFixed(3)),
+        knives.map((k) => [Number(k.angle.toFixed(2)), k.side === 'red' ? 1 : 0]),
+        flying.map((k) => [Math.round(k.y), k.side === 'red' ? 1 : 0]),
+        redLives, blueLives, redScore, blueScore
+      ],
+      unpack: (s) => {
+        if (!Array.isArray(s)) return;
+        logAngle = s[0];
+        knives = s[1].map(([angle, r]) => ({ angle, side: r ? 'red' : 'blue' }));
+        flying = s[2].map(([y, r]) => ({ y, side: r ? 'red' : 'blue' }));
+        if (s[3] < redLives || s[4] < blueLives) audio.clang();
+        redLives = s[3]; blueLives = s[4];
+        if (s[5] !== redScore || s[6] !== blueScore) {
+          redScore = s[5]; blueScore = s[6];
+          onScoreChange(redScore, blueScore);
+          audio.hit();
+        }
+      },
+      onRemoteFinish: (res) => { finished = true; onFinish(res); }
+    } : null,
     onPointerDown(ptr) {
       if (ptr.y < CY) {
         if (mode === '2p') throwKnife('blue');

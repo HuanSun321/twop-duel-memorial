@@ -6,7 +6,9 @@ const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
 const easeInOutQuad = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
 export function createRedHands(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish, redName, blueName } = opts;
+  const { mode: rawMode, difficulty, onScoreChange, onFinish, redName, blueName, net: netClient, localRole } = opts;
+  const isOnline = rawMode === 'online' && !!netClient;
+  const mode = isOnline ? '2p' : rawMode;
   const TARGET = 5;
   const W = 420, H = 740;
   const CX = W / 2, CY = H / 2;
@@ -139,8 +141,10 @@ export function createRedHands(container, opts) {
 
       if (redScore >= TARGET || blueScore >= TARGET) {
         finished = true;
+        const res = { winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore };
         setTimeout(() => {
-          onFinish({ winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore });
+          if (isOnline) netClient.send('fin', res);
+          onFinish(res);
         }, 560);
       }
     }
@@ -304,6 +308,31 @@ export function createRedHands(container, opts) {
   }
 
   const host = createCanvasHost(container, {
+    net: isOnline ? {
+      client: netClient,
+      role: localRole,
+      flipGuest: true,
+      pack: () => [
+        attacker,
+        [Math.round(red.offset), Number(red.lift.toFixed(2)), Number(red.redness.toFixed(2)), red.flinch, Number(red.freeze.toFixed(2)), Number(red.hurtTimer.toFixed(2))],
+        [Math.round(blue.offset), Number(blue.lift.toFixed(2)), Number(blue.redness.toFixed(2)), blue.flinch, Number(blue.freeze.toFixed(2)), Number(blue.hurtTimer.toFixed(2))],
+        statusMsg, Number(statusTimer.toFixed(2)),
+        redScore, blueScore
+      ],
+      unpack: (s) => {
+        if (!Array.isArray(s)) return;
+        attacker = s[0];
+        [red.offset, red.lift, red.redness, red.flinch, red.freeze, red.hurtTimer] = s[1];
+        [blue.offset, blue.lift, blue.redness, blue.flinch, blue.freeze, blue.hurtTimer] = s[2];
+        statusMsg = s[3]; statusTimer = s[4];
+        if (s[5] !== redScore || s[6] !== blueScore) {
+          redScore = s[5]; blueScore = s[6];
+          onScoreChange(redScore, blueScore);
+          audio.hit();
+        }
+      },
+      onRemoteFinish: (res) => { finished = true; onFinish(res); }
+    } : null,
     onPointerDown(ptr) {
       if (ptr.y < CY) {
         if (mode === '2p') triggerTap('blue');

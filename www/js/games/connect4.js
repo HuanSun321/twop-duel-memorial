@@ -4,7 +4,9 @@ const COLS = 7;
 const ROWS = 6;
 
 export function createConnect4(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish, redName, blueName } = opts;
+  const { mode, difficulty, onScoreChange, onFinish, redName, blueName, net, localRole = 'red' } = opts;
+  const isOnline = mode === 'online' && !!net;
+  const myRole = isOnline ? localRole : 'red';
   let grid = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
   let turn = 'red';
   let locked = false;
@@ -199,6 +201,10 @@ export function createConnect4(container, opts) {
   function handleDrop(col) {
     if (finished || paused || locked) return;
     if (mode === 'ai' && turn === 'blue') return;
+    if (isOnline) {
+      if (turn !== myRole) return;
+      net.send('g_act', { col });
+    }
     executeMove(col, turn);
   }
 
@@ -246,6 +252,13 @@ export function createConnect4(container, opts) {
     }
   }
 
+  const unsubNet = isOnline ? net.onMessage((type, data) => {
+    if (type === 'g_act' && data && typeof data.col === 'number') {
+      const oppRole = myRole === 'red' ? 'blue' : 'red';
+      executeMove(data.col, oppRole);
+    }
+  }) : null;
+
   updateBanner();
 
   return {
@@ -258,6 +271,7 @@ export function createConnect4(container, opts) {
     },
     destroy() {
       finished = true;
+      if (unsubNet) unsubNet();
       pendingCallbacks = [];
       timers.forEach(clearTimeout);
     }

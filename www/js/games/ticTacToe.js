@@ -7,7 +7,9 @@ const LINES = [
 ];
 
 export function createTicTacToe(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish, redName, blueName } = opts;
+  const { mode, difficulty, onScoreChange, onFinish, redName, blueName, net, localRole = 'red' } = opts;
+  const isOnline = mode === 'online' && !!net;
+  const myRole = isOnline ? localRole : 'red';
   let redWins = 0, blueWins = 0;
   let roundNum = 1;
   let board = Array(9).fill(null);
@@ -121,8 +123,13 @@ export function createTicTacToe(container, opts) {
     }
   }
 
-  function handleMove(idx, side) {
+  function handleMove(idx, side, fromRemote = false) {
     if (finished || paused || locked || board[idx]) return;
+    if (isOnline && !fromRemote) {
+      if (turn !== myRole) return;
+      side = myRole;
+      net.send('g_act', { idx });
+    }
     if (mode === 'ai' && side === 'blue' && turn !== 'blue') return;
     if (mode === 'ai' && turn === 'blue' && side !== 'blue') return;
 
@@ -183,6 +190,13 @@ export function createTicTacToe(container, opts) {
     }
   }
 
+  const unsubNet = isOnline ? net.onMessage((type, data) => {
+    if (type === 'g_act' && data && typeof data.idx === 'number') {
+      const oppRole = myRole === 'red' ? 'blue' : 'red';
+      handleMove(data.idx, oppRole, true);
+    }
+  }) : null;
+
   render();
 
   return {
@@ -195,6 +209,7 @@ export function createTicTacToe(container, opts) {
     },
     destroy() {
       finished = true;
+      if (unsubNet) unsubNet();
       pendingCallbacks = [];
       timers.forEach(clearTimeout);
     }

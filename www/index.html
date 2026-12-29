@@ -72,6 +72,16 @@
           <div class="cup-cta-arrow">开赛 ›</div>
         </button>
 
+        <!-- Online Remote Duel CTA -->
+        <button id="btn-open-online" class="online-cta" type="button">
+          <div class="online-cta-icon">🌐</div>
+          <div class="online-cta-body">
+            <strong>远程联机对战</strong>
+            <span id="home-online-sub">跨平台互通 · 安卓 ↔ iPhone 输房间号开黑</span>
+          </div>
+          <div class="online-cta-arrow" id="home-online-badge">联机 ›</div>
+        </button>
+
         <!-- Category Tabs -->
         <div id="category-tabs" class="category-tabs" role="tablist" aria-label="游戏分类">
           <button type="button" class="tab-pill is-active" data-cat="all">全部 (16)</button>
@@ -111,6 +121,15 @@
       </div>
 
       <div id="game-stage" class="game-stage"></div>
+
+      <div id="emote-toast-layer" class="emote-toast-layer" aria-hidden="true"></div>
+      <div id="online-emote-bar" class="online-emote-bar hidden" aria-label="快捷互动">
+        <button type="button" class="emote-btn" data-emote="👏">👏</button>
+        <button type="button" class="emote-btn" data-emote="😂">😂</button>
+        <button type="button" class="emote-btn" data-emote="🔥">🔥</button>
+        <button type="button" class="emote-btn" data-emote="😱">😱</button>
+        <button type="button" class="emote-btn" data-emote="❤️">❤️</button>
+      </div>
     </section>
 
     <!-- ============ STATS SCREEN ============ -->
@@ -278,6 +297,77 @@
 
       <button id="btn-save-settings" class="btn-arcade btn-green" type="button">保存设置</button>
       <button id="btn-reset-stats" class="btn-link-danger" type="button">清空所有战绩记录</button>
+    </div>
+  </dialog>
+
+  <!-- ============ ONLINE ROOM DIALOG ============ -->
+  <dialog id="dialog-online" class="arcade-dialog">
+    <div class="dialog-card">
+      <button class="dialog-close" type="button" data-close="dialog-online" aria-label="关闭">✕</button>
+      <h3 class="dialog-title">🌐 远程联机房间</h3>
+
+      <div id="online-disconnected">
+        <p class="dialog-desc">支持安卓 APK ↔ iPhone 网页版直接跨平台联机（16 款全支持）</p>
+        <div class="form-row">
+          <label for="input-online-nick">我的联机昵称</label>
+          <input id="input-online-nick" class="text-input" type="text" maxlength="8" placeholder="输入昵称" />
+        </div>
+        <button id="btn-create-room" class="btn-arcade btn-blue" type="button">
+          <span class="btn-big">✨ 创建房间（我是房主）</span>
+          <small>生成 6 位房间号发给朋友即可加入</small>
+        </button>
+
+        <div class="online-divider"><span>或加入朋友房间</span></div>
+
+        <div class="online-join-row">
+          <input id="input-room-code" class="text-input room-code-input" type="text" inputmode="numeric" maxlength="6" placeholder="6位房间号" />
+          <button id="btn-join-room" class="btn-arcade btn-green" type="button">加入</button>
+        </div>
+        <p id="online-error-msg" class="online-error hidden"></p>
+      </div>
+
+      <div id="online-connected" class="hidden">
+        <div class="room-code-box">
+          <span class="room-code-label">房间号</span>
+          <strong id="online-room-code-val">000000</strong>
+          <button id="btn-copy-invite" class="btn-copy-pill" type="button">复制邀请链接</button>
+        </div>
+
+        <div class="online-status-row">
+          <span id="online-conn-dot" class="conn-dot"></span>
+          <span id="online-conn-text">正在连接…</span>
+          <span id="online-ping-badge" class="ping-badge hidden">-- ms</span>
+        </div>
+
+        <div class="online-players">
+          <div class="op-card op-red">
+            <span class="op-role">房主（红方）</span>
+            <strong id="op-host-name">房主</strong>
+          </div>
+          <div class="op-card op-blue">
+            <span class="op-role">朋友（蓝方）</span>
+            <strong id="op-guest-name">等待加入…</strong>
+          </div>
+        </div>
+
+        <div id="online-host-panel">
+          <div class="online-sec-title">选择要一起玩的游戏（16 款全支持）</div>
+          <div id="online-game-grid" class="online-game-grid"></div>
+        </div>
+
+        <div id="online-guest-panel" class="hidden">
+          <div class="online-wait-box">✅ 已就绪！等待房主选择游戏开始…</div>
+        </div>
+
+        <div class="online-quick-emotes">
+          <button type="button" class="emote-btn" data-emote="👏">👏</button>
+          <button type="button" class="emote-btn" data-emote="👋">👋</button>
+          <button type="button" class="emote-btn" data-emote="🔥">🔥</button>
+          <button type="button" class="emote-btn" data-emote="😂">😂</button>
+        </div>
+
+        <button id="btn-leave-room" class="btn-link-danger" type="button">退出当前房间</button>
+      </div>
     </div>
   </dialog>
 

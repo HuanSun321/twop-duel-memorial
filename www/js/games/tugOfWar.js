@@ -2,7 +2,9 @@ import { createCanvasHost } from '../engine/canvasHost.js';
 import { audio } from '../audio.js';
 
 export function createTugOfWar(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish } = opts;
+  const { mode: rawMode, difficulty, onScoreChange, onFinish, net: netClient, localRole } = opts;
+  const isOnline = rawMode === 'online' && !!netClient;
+  const mode = isOnline ? '2p' : rawMode;
   const TARGET = 2; // Best of 3
   const W = 420, H = 740;
   const CX = W / 2, CY = H / 2;
@@ -45,13 +47,33 @@ export function createTugOfWar(container, opts) {
 
     if (redScore >= TARGET || blueScore >= TARGET) {
       finished = true;
-      setTimeout(() => onFinish({ winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore }), 550);
+      const res = { winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore };
+      setTimeout(() => {
+        if (isOnline) netClient.send('fin', res);
+        onFinish(res);
+      }, 550);
     } else {
       roundPause = 1.05;
     }
   }
 
   const host = createCanvasHost(container, {
+    net: isOnline ? {
+      client: netClient,
+      role: localRole,
+      flipGuest: true,
+      pack: () => [Math.round(ropeY), Number(surgeActive.toFixed(2)), redScore, blueScore],
+      unpack: (s) => {
+        if (!Array.isArray(s)) return;
+        ropeY = s[0]; surgeActive = s[1];
+        if (s[2] !== redScore || s[3] !== blueScore) {
+          redScore = s[2]; blueScore = s[3];
+          onScoreChange(redScore, blueScore);
+          audio.score();
+        }
+      },
+      onRemoteFinish: (res) => { finished = true; onFinish(res); }
+    } : null,
     onPointerDown(ptr) {
       if (ptr.y < CY) {
         if (mode === '2p') pull('blue');

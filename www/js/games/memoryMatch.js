@@ -14,7 +14,10 @@ const SYMBOLS = [
 ];
 
 export function createMemoryMatch(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish, redName, blueName } = opts;
+  const { mode, difficulty, onScoreChange, onFinish, redName, blueName, net, localRole = 'red' } = opts;
+  const isOnline = mode === 'online' && !!net;
+  const myRole = isOnline ? localRole : 'red';
+  let deckReady = !isOnline || myRole === 'red';
   const deck = [];
   SYMBOLS.forEach((s, i) => {
     deck.push({ pairId: i, svg: s.svg, matched: false, owner: null });
@@ -188,14 +191,48 @@ export function createMemoryMatch(container, opts) {
     }
   }
 
-  function handleTap(idx) {
-    if (finished || paused || locked || deck[idx].matched || flipped.includes(idx)) return;
+  function handleTap(idx, fromRemote = false) {
+    if (finished || paused || !deckReady || locked || deck[idx].matched || flipped.includes(idx)) return;
     if (mode === 'ai' && turn === 'blue') return;
+    if (isOnline && !fromRemote) {
+      if (turn !== myRole) return;
+      net.send('g_act', { idx });
+    }
     flipCard(idx);
     rememberCard(idx);
     flipped.push(idx);
     if (flipped.length === 2) {
       resolvePair(flipped[0], flipped[1]);
+    }
+  }
+
+  function applyDeckOrder(pairs) {
+    if (!Array.isArray(pairs) || pairs.length !== deck.length) return;
+    pairs.forEach((pid, i) => {
+      deck[i].pairId = pid;
+      deck[i].svg = SYMBOLS[pid].svg;
+      const frontSvg = cardEls[i].querySelector('.mem-front svg');
+      if (frontSvg) frontSvg.innerHTML = deck[i].svg;
+    });
+    deckReady = true;
+    updateBanner();
+  }
+
+  const unsubNet = isOnline ? net.onMessage((type, data) => {
+    if (type === 'g_init' && data && myRole === 'blue') {
+      applyDeckOrder(data.pairs);
+    } else if (type === 'g_act' && data && typeof data.idx === 'number') {
+      handleTap(data.idx, true);
+    } else if (type === 'g_req_init' && myRole === 'red') {
+      net.send('g_init', { pairs: deck.map((d) => d.pairId) });
+    }
+  }) : null;
+
+  if (isOnline) {
+    if (myRole === 'red') {
+      setTimeout(() => { if (!finished) net.send('g_init', { pairs: deck.map((d) => d.pairId) }); }, 260);
+    } else {
+      setTimeout(() => { if (!finished && !deckReady) net.send('g_req_init', {}); }, 220);
     }
   }
 
@@ -211,6 +248,7 @@ export function createMemoryMatch(container, opts) {
     },
     destroy() {
       finished = true;
+      if (unsubNet) unsubNet();
       pendingCallbacks = [];
       timers.forEach(clearTimeout);
     }

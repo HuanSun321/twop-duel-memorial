@@ -4,6 +4,18 @@ import { Effects } from './particles.js';
 export const LOGICAL_W = 420;
 export const LOGICAL_H = 740;
 
+const GUEST_KEY_MAP = {
+  KeyA: 'ArrowRight',
+  KeyD: 'ArrowLeft',
+  KeyW: 'ArrowDown',
+  KeyS: 'ArrowUp',
+  ArrowLeft: 'ArrowRight',
+  ArrowRight: 'ArrowLeft',
+  ArrowUp: 'ArrowDown',
+  ArrowDown: 'ArrowUp',
+  Space: 'Enter'
+};
+
 export function createCanvasHost(container, callbacks = {}) {
   const {
     onUpdate = () => {},
@@ -13,8 +25,14 @@ export function createCanvasHost(container, callbacks = {}) {
     onPointerUp = null,
     onKeyDown = null,
     onKeyUp = null,
-    countdown = true
+    countdown = true,
+    net = null // { client, role: 'red'|'blue', flipGuest: true, pack, unpack, onRemoteFinish? }
   } = callbacks;
+
+  const isOnline = !!(net && net.client);
+  const isHost = isOnline && net.role === 'red';
+  const isGuest = isOnline && net.role === 'blue';
+  const flipGuest = !net || net.flipGuest !== false;
 
   const canvas = document.createElement('canvas');
   canvas.style.touchAction = 'none';
@@ -37,6 +55,9 @@ export function createCanvasHost(container, callbacks = {}) {
   let goShown = 0;
   let cssW = LOGICAL_W;
   let cssH = LOGICAL_H;
+  let syncAccum = 0;
+  let lastMoveSentAt = 0;
+  let unsubNet = null;
 
   function resize() {
     if (destroyed) return;
@@ -61,6 +82,11 @@ export function createCanvasHost(container, callbacks = {}) {
     };
   }
 
+  function guestToHostPos(x, y) {
+    if (flipGuest) return { x: LOGICAL_W - x, y: LOGICAL_H - y };
+    return { x, y };
+  }
+
   function handlePointerDown(e) {
     if (destroyed || paused) return;
     e.preventDefault();
@@ -80,7 +106,16 @@ export function createCanvasHost(container, callbacks = {}) {
       lastTime: performance.now()
     };
     pointers.set(e.pointerId, ptr);
-    if (countdownTime <= 0 && onPointerDown) onPointerDown(ptr);
+    if (countdownTime > 0) return;
+
+    if (isGuest) {
+      const hp = guestToHostPos(pos.x, pos.y);
+      net.client.send('pin', { k: 'd', id: e.pointerId % 1000, x: Math.round(hp.x), y: Math.round(hp.y) });
+      return;
+    }
+    // Host ignores local touches in opponent's half on symmetric split-screen games
+    if (isHost && flipGuest && pos.y < LOGICAL_H / 2) return;
+    if (onPointerDown) onPointerDown(ptr);
   }
 
   function handlePointerMove(e) {
@@ -98,7 +133,16 @@ export function createCanvasHost(container, callbacks = {}) {
     ptr.x = pos.x;
     ptr.y = pos.y;
     ptr.lastTime = now;
-    if (!paused && countdownTime <= 0 && onPointerMove) onPointerMove(ptr);
+    if (paused || countdownTime > 0) return;
+
+    if (isGuest) {
+      if (now - lastMoveSentAt < 34) return;
+      lastMoveSentAt = now;
+      const hp = guestToHostPos(pos.x, pos.y);
+      net.client.send('pin', { k: 'm', id: e.pointerId % 1000, x: Math.round(hp.x), y: Math.round(hp.y) });
+      return;
+    }
+    if (onPointerMove) onPointerMove(ptr);
   }
 
   function handlePointerUp(e) {
@@ -108,7 +152,14 @@ export function createCanvasHost(container, callbacks = {}) {
     ptr.x = pos.x;
     ptr.y = pos.y;
     pointers.delete(e.pointerId);
-    if (!destroyed && !paused && countdownTime <= 0 && onPointerUp) onPointerUp(ptr);
+    if (destroyed || paused || countdownTime > 0) return;
+
+    if (isGuest) {
+      const hp = guestToHostPos(pos.x, pos.y);
+      net.client.send('pin', { k: 'u', id: e.pointerId % 1000, x: Math.round(hp.x), y: Math.round(hp.y) });
+      return;
+    }
+    if (onPointerUp) onPointerUp(ptr);
   }
 
   function handleKeyDown(e) {
@@ -118,12 +169,62 @@ export function createCanvasHost(container, callbacks = {}) {
     }
     const isNew = !keys.has(e.code);
     keys.add(e.code);
-    if (isNew && !paused && countdownTime <= 0 && onKeyDown) onKeyDown(e.code, e);
+    if (!isNew || paused || countdownTime > 0) return;
+
+    if (isGuest) {
+      const mapped = flipGuest ? (GUEST_KEY_MAP[e.code] || e.code) : e.code;
+      net.client.send('pkey', { k: 'd', code: mapped });
+      return;
+    }
+    if (onKeyDown) onKeyDown(e.code, e);
   }
 
   function handleKeyUp(e) {
     keys.delete(e.code);
-    if (!destroyed && onKeyUp) onKeyUp(e.code, e);
+    if (destroyed) return;
+    if (isGuest) {
+      const mapped = flipGuest ? (GUEST_KEY_MAP[e.code] || e.code) : e.code;
+      net.client.send('pkey', { k: 'u', code: mapped });
+      return;
+    }
+    if (onKeyUp) onKeyUp(e.code, e);
+  }
+
+  // Subscribe to remote input / state sync
+  if (isOnline) {
+    unsubNet = net.client.onMessage((type, data) => {
+      if (destroyed) return;
+      if (isHost && type === 'pin' && data && countdownTime <= 0 && !paused) {
+        const sid = 90000 + (Number(data.id) || 0);
+        const synPtr = {
+          id: sid,
+          x: Number(data.x) || 0,
+          y: Number(data.y) || 0,
+          startX: Number(data.x) || 0,
+          startY: Number(data.y) || 0,
+          lastX: Number(data.x) || 0,
+          lastY: Number(data.y) || 0,
+          vx: 0,
+          vy: 0,
+          remote: true
+        };
+        if (data.k === 'd' && onPointerDown) onPointerDown(synPtr);
+        else if (data.k === 'm' && onPointerMove) onPointerMove(synPtr);
+        else if (data.k === 'u' && onPointerUp) onPointerUp(synPtr);
+      } else if (isHost && type === 'pkey' && data && data.code) {
+        if (data.k === 'd') {
+          keys.add(data.code);
+          if (countdownTime <= 0 && !paused && onKeyDown) onKeyDown(data.code, null);
+        } else {
+          keys.delete(data.code);
+          if (onKeyUp) onKeyUp(data.code, null);
+        }
+      } else if (isGuest && type === 'st' && data !== undefined && net.unpack) {
+        net.unpack(data);
+      } else if (isGuest && type === 'fin' && data && net.onRemoteFinish) {
+        net.onRemoteFinish(data);
+      }
+    });
   }
 
   function drawCountdownOverlay() {
@@ -132,7 +233,7 @@ export function createCanvasHost(container, callbacks = {}) {
       const frac = (countdownTime % 0.8) / 0.8;
       const scale = 0.85 + (1 - frac) * 0.45;
       ctx.save();
-      ctx.fillStyle = 'rgba(10, 14, 28, 0.36)';
+      ctx.fillStyle = 'rgba(10, 14, 28, 0.32)';
       ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
       ctx.translate(LOGICAL_W / 2, LOGICAL_H / 2);
       ctx.scale(scale, scale);
@@ -140,7 +241,7 @@ export function createCanvasHost(container, callbacks = {}) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 10;
-      ctx.strokeStyle = '#14182B';
+      ctx.strokeStyle = '#1E2436';
       ctx.strokeText(String(num), 0, 0);
       ctx.fillStyle = num === 1 ? '#FFD34D' : '#FFFFFF';
       ctx.fillText(String(num), 0, 0);
@@ -155,7 +256,7 @@ export function createCanvasHost(container, callbacks = {}) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 9;
-      ctx.strokeStyle = '#14182B';
+      ctx.strokeStyle = '#1E2436';
       ctx.strokeText('GO!', 0, 0);
       ctx.fillStyle = '#18C97E';
       ctx.fillText('GO!', 0, 0);
@@ -187,8 +288,16 @@ export function createCanvasHost(container, callbacks = {}) {
         if (goShown > 0) goShown = Math.max(0, goShown - dt);
         if (hitstop > 0) {
           hitstop = Math.max(0, hitstop - dt);
-        } else {
+        } else if (!isGuest) {
           onUpdate(dt);
+        }
+
+        if (isHost && net.pack) {
+          syncAccum += dt;
+          if (syncAccum >= 0.05) {
+            syncAccum = 0;
+            net.client.send('st', net.pack());
+          }
         }
       }
       fx.update(dt);
@@ -197,13 +306,23 @@ export function createCanvasHost(container, callbacks = {}) {
     const scaleX = canvas.width / LOGICAL_W;
     const scaleY = canvas.height / LOGICAL_H;
     ctx.save();
-    // Always reset transform and clear the entire physical backing store first
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
     fx.applyShake(ctx);
-    onDraw(ctx);
-    fx.draw(ctx);
+
+    if (isGuest && flipGuest) {
+      ctx.save();
+      ctx.translate(LOGICAL_W / 2, LOGICAL_H / 2);
+      ctx.rotate(Math.PI);
+      ctx.translate(-LOGICAL_W / 2, -LOGICAL_H / 2);
+      onDraw(ctx);
+      fx.draw(ctx);
+      ctx.restore();
+    } else {
+      onDraw(ctx);
+      fx.draw(ctx);
+    }
     drawCountdownOverlay();
     ctx.restore();
 
@@ -253,6 +372,7 @@ export function createCanvasHost(container, callbacks = {}) {
       if (destroyed) return;
       destroyed = true;
       cancelAnimationFrame(rafId);
+      if (unsubNet) unsubNet();
       window.removeEventListener('resize', resize);
       canvas.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('pointermove', handlePointerMove);

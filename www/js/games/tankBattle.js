@@ -2,7 +2,9 @@ import { createCanvasHost } from '../engine/canvasHost.js';
 import { audio } from '../audio.js';
 
 export function createTankBattle(container, opts) {
-  const { mode, difficulty, onScoreChange, onFinish } = opts;
+  const { mode: rawMode, difficulty, onScoreChange, onFinish, net: netClient, localRole } = opts;
+  const isOnline = rawMode === 'online' && !!netClient;
+  const mode = isOnline ? '2p' : rawMode;
   const TARGET = 5;
   const W = 420, H = 740;
   const ARENA_TOP = 112, ARENA_BOT = H - 112;
@@ -93,7 +95,11 @@ export function createTankBattle(container, opts) {
 
     if (redScore >= TARGET || blueScore >= TARGET) {
       finished = true;
-      setTimeout(() => onFinish({ winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore }), 520);
+      const res = { winner: redScore > blueScore ? 'red' : 'blue', redScore, blueScore };
+      setTimeout(() => {
+        if (isOnline) netClient.send('fin', res);
+        onFinish(res);
+      }, 520);
     } else {
       resetPositions();
     }
@@ -116,6 +122,31 @@ export function createTankBattle(container, opts) {
   }
 
   const host = createCanvasHost(container, {
+    net: isOnline ? {
+      client: netClient,
+      role: localRole,
+      flipGuest: true,
+      pack: () => [
+        [Math.round(red.x), Math.round(red.y), Number(red.angle.toFixed(2)), red.shield > 0 ? 1 : 0],
+        [Math.round(blue.x), Math.round(blue.y), Number(blue.angle.toFixed(2)), blue.shield > 0 ? 1 : 0],
+        bullets.map((b) => [Math.round(b.x), Math.round(b.y)]),
+        powerUp ? [Math.round(powerUp.x), Math.round(powerUp.y), powerUp.kind] : null,
+        redScore, blueScore
+      ],
+      unpack: (s) => {
+        if (!Array.isArray(s)) return;
+        [red.x, red.y, red.angle, red.shield] = s[0];
+        [blue.x, blue.y, blue.angle, blue.shield] = s[1];
+        bullets = (s[2] || []).map(([x, y]) => ({ x, y }));
+        powerUp = s[3] ? { x: s[3][0], y: s[3][1], kind: s[3][2] } : null;
+        if (s[4] !== redScore || s[5] !== blueScore) {
+          redScore = s[4]; blueScore = s[5];
+          onScoreChange(redScore, blueScore);
+          audio.explosion();
+        }
+      },
+      onRemoteFinish: (res) => { finished = true; onFinish(res); }
+    } : null,
     onPointerDown(ptr) {
       if (Math.hypot(ptr.x - redFire.cx, ptr.y - redFire.cy) <= redFire.r + 16) {
         fireBullet(red, 'red');
