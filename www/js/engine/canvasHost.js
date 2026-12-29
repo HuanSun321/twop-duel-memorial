@@ -37,6 +37,8 @@ export function createCanvasHost(container, callbacks = {}) {
   const canvas = document.createElement('canvas');
   canvas.style.touchAction = 'none';
   canvas.style.userSelect = 'none';
+  canvas.style.webkitUserSelect = 'none';
+  canvas.style.webkitTouchCallout = 'none';
   container.innerHTML = '';
   container.appendChild(canvas);
 
@@ -136,7 +138,7 @@ export function createCanvasHost(container, callbacks = {}) {
     if (paused || countdownTime > 0) return;
 
     if (isGuest) {
-      if (now - lastMoveSentAt < 34) return;
+      if (now - lastMoveSentAt < 25) return;
       lastMoveSentAt = now;
       const hp = guestToHostPos(pos.x, pos.y);
       net.client.send('pin', { k: 'm', id: e.pointerId % 1000, x: Math.round(hp.x), y: Math.round(hp.y) });
@@ -160,6 +162,10 @@ export function createCanvasHost(container, callbacks = {}) {
       return;
     }
     if (onPointerUp) onPointerUp(ptr);
+  }
+
+  function handleContextMenu(e) {
+    e.preventDefault();
   }
 
   function handleKeyDown(e) {
@@ -294,7 +300,7 @@ export function createCanvasHost(container, callbacks = {}) {
 
         if (isHost && net.pack) {
           syncAccum += dt;
-          if (syncAccum >= 0.05) {
+          if (syncAccum >= 0.033) {
             syncAccum = 0;
             net.client.send('st', net.pack());
           }
@@ -332,6 +338,7 @@ export function createCanvasHost(container, callbacks = {}) {
   resize();
   window.addEventListener('resize', resize);
   canvas.addEventListener('pointerdown', handlePointerDown);
+  canvas.addEventListener('contextmenu', handleContextMenu);
   window.addEventListener('pointermove', handlePointerMove, { passive: false });
   window.addEventListener('pointerup', handlePointerUp);
   window.addEventListener('pointercancel', handlePointerUp);
@@ -375,6 +382,7 @@ export function createCanvasHost(container, callbacks = {}) {
       if (unsubNet) unsubNet();
       window.removeEventListener('resize', resize);
       canvas.removeEventListener('pointerdown', handlePointerDown);
+      canvas.removeEventListener('contextmenu', handleContextMenu);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);

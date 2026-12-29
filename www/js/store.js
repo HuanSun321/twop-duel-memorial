@@ -7,6 +7,8 @@ function createDefaultState() {
       haptics: true,
       redName: '红方',
       blueName: '蓝方',
+      onlineNick: '',
+      relayUrl: '',
       defaultDifficulty: 'normal'
     },
     favorites: [],
@@ -32,8 +34,15 @@ function loadState() {
     if (!raw) return createDefaultState();
     const parsed = JSON.parse(raw);
     const def = createDefaultState();
+    const mergedSettings = { ...def.settings, ...(parsed.settings || {}) };
+    if (mergedSettings.blueName === '红方') {
+      mergedSettings.blueName = '蓝方';
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...parsed, settings: mergedSettings }));
+      } catch { /* ignore */ }
+    }
     return {
-      settings: { ...def.settings, ...(parsed.settings || {}) },
+      settings: mergedSettings,
       favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
       stats: {
         ...def.stats,

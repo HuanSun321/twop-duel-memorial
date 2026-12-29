@@ -11,8 +11,22 @@ import {
   resetStats
 } from './store.js';
 import { audio, unlockAudio } from './audio.js';
-import { OnlineRoom, generateRoomCode } from './net.js';
+import { OnlineRoom, generateRoomCode, normalizeRelayUrl } from './net.js';
 import { SHARE_BASE_URL } from './netConfig.js';
+
+// Suppress accidental long-press context menu / selection popups on mobile (e.g. Xiaomi HyperOS/MIUI)
+function isEditableTarget(el) {
+  return !!(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable));
+}
+window.addEventListener('contextmenu', (e) => {
+  if (!isEditableTarget(e.target)) e.preventDefault();
+}, { passive: false });
+document.addEventListener('selectstart', (e) => {
+  if (!isEditableTarget(e.target)) e.preventDefault();
+});
+document.addEventListener('dragstart', (e) => {
+  if (!isEditableTarget(e.target)) e.preventDefault();
+});
 
 // Register Service Worker for offline PWA support
 if ('serviceWorker' in navigator) {
@@ -34,6 +48,8 @@ const homeRedName = document.getElementById('home-red-name');
 const homeBlueWins = document.getElementById('home-blue-wins');
 const homeRedWins = document.getElementById('home-red-wins');
 
+const hudBlueBox = document.getElementById('hud-blue-box');
+const hudRedBox = document.getElementById('hud-red-box');
 const hudBlueLabel = document.getElementById('hud-blue-label');
 const hudRedLabel = document.getElementById('hud-red-label');
 const hudBlueScore = document.getElementById('hud-blue-score');
@@ -79,13 +95,13 @@ function getDisplayNames(mode) {
   if (mode === 'online' && onlineRoom.isJoined()) {
     if (onlineRoom.role === 'red') {
       return {
-        redName: onlineRoom.name || s.redName || '房主',
-        blueName: onlineRoom.peerName || '朋友'
+        redName: onlineRoom.name || '红方',
+        blueName: onlineRoom.peerName || '蓝方'
       };
     }
     return {
-      redName: onlineRoom.peerName || '房主',
-      blueName: onlineRoom.name || s.blueName || '朋友'
+      redName: onlineRoom.peerName || '红方',
+      blueName: onlineRoom.name || '蓝方'
     };
   }
   return {
@@ -184,8 +200,10 @@ function startGame(game, mode, difficulty) {
   const { redName, blueName } = getDisplayNames(mode);
   const isOnline = mode === 'online' && onlineRoom.isJoined();
 
-  hudBlueLabel.textContent = blueName;
-  hudRedLabel.textContent = redName;
+  hudBlueLabel.textContent = (isOnline && onlineRoom.role === 'blue') ? `${blueName}(我)` : blueName;
+  hudRedLabel.textContent = (isOnline && onlineRoom.role === 'red') ? `${redName}(我)` : redName;
+  hudBlueBox.classList.toggle('is-me', isOnline && onlineRoom.role === 'blue');
+  hudRedBox.classList.toggle('is-me', isOnline && onlineRoom.role === 'red');
   hudBlueScore.textContent = '0';
   hudRedScore.textContent = '0';
   hudGameTitle.textContent = game.name;
@@ -728,6 +746,8 @@ const onlineGuestPanel = document.getElementById('online-guest-panel');
 const onlineGameGrid = document.getElementById('online-game-grid');
 const inputOnlineNick = document.getElementById('input-online-nick');
 const inputRoomCode = document.getElementById('input-room-code');
+const relayConfigEl = document.getElementById('relay-config');
+const inputRelayUrl = document.getElementById('input-relay-url');
 
 function showEmoteToast(emoji, senderName) {
   const el = document.createElement('div');
@@ -784,18 +804,18 @@ function refreshOnlineUI() {
     onlineConnText.textContent = connecting
       ? '正在连接联机服务…'
       : onlineRoom.peerConnected
-        ? '双方已连线！'
+        ? (onlineRoom.isCustomRelay ? '双方已连线（本机/自定义中转）' : onlineRoom.transport === 'direct' ? '双方已连线（极速云端）' : '双方已连线！')
         : '等待朋友输入房间号加入…';
 
     if (onlineRoom.role === 'red') {
-      opHostName.textContent = onlineRoom.name;
-      opGuestName.textContent = onlineRoom.peerConnected ? (onlineRoom.peerName || '朋友') : '等待加入…';
+      opHostName.textContent = `${onlineRoom.name} (我)`;
+      opGuestName.textContent = onlineRoom.peerConnected ? (onlineRoom.peerName || '蓝方') : '等待加入…';
       onlineHostPanel.classList.remove('hidden');
       onlineGuestPanel.classList.add('hidden');
       renderOnlineGamePicker();
     } else {
-      opHostName.textContent = onlineRoom.peerConnected ? (onlineRoom.peerName || '房主') : '连接房主中…';
-      opGuestName.textContent = onlineRoom.name;
+      opHostName.textContent = onlineRoom.peerConnected ? (onlineRoom.peerName || '红方') : '连接房主中…';
+      opGuestName.textContent = `${onlineRoom.name} (我)`;
       onlineHostPanel.classList.add('hidden');
       onlineGuestPanel.classList.remove('hidden');
     }
@@ -851,10 +871,29 @@ onlineRoom.setUICallbacks({
 function openOnlineDialog() {
   const s = getSettings();
   if (!inputOnlineNick.value.trim()) {
-    inputOnlineNick.value = onlineRoom.role === 'blue' ? s.blueName : s.redName;
+    inputOnlineNick.value = s.onlineNick || '';
+  }
+  if (!inputRelayUrl.value.trim()) {
+    inputRelayUrl.value = s.relayUrl || '';
+  }
+  if (inputRelayUrl.value.trim()) {
+    relayConfigEl.open = true;
   }
   refreshOnlineUI();
   dialogOnline.showModal();
+}
+
+function readRelayUrlOrError() {
+  const raw = inputRelayUrl.value.trim();
+  const normalized = normalizeRelayUrl(raw);
+  if (raw && !normalized) {
+    onlineErrEl.textContent = '中转地址需以 https:// 或 wss:// 开头';
+    onlineErrEl.classList.remove('hidden');
+    audio.wrong();
+    return null;
+  }
+  onlineErrEl.classList.add('hidden');
+  return normalized;
 }
 
 homeOnlineBtn.addEventListener('click', () => {
@@ -865,11 +904,14 @@ homeOnlineBtn.addEventListener('click', () => {
 
 document.getElementById('btn-create-room').addEventListener('click', () => {
   unlockAudio();
+  const relayUrl = readRelayUrlOrError();
+  if (relayUrl === null) return;
   audio.tap();
-  const nick = inputOnlineNick.value.trim() || getSettings().redName || '房主';
-  updateSettings({ redName: nick });
+  const typed = inputOnlineNick.value.trim();
+  updateSettings({ onlineNick: typed, relayUrl });
+  const nick = typed || '红方';
   const code = generateRoomCode();
-  onlineRoom.join({ code, role: 'red', name: nick });
+  onlineRoom.join({ code, role: 'red', name: nick, relayUrl });
   refreshOnlineUI();
 });
 
@@ -882,10 +924,13 @@ document.getElementById('btn-join-room').addEventListener('click', () => {
     audio.wrong();
     return;
   }
+  const relayUrl = readRelayUrlOrError();
+  if (relayUrl === null) return;
   audio.tap();
-  const nick = inputOnlineNick.value.trim() || getSettings().blueName || '朋友';
-  updateSettings({ blueName: nick });
-  onlineRoom.join({ code, role: 'blue', name: nick });
+  const typed = inputOnlineNick.value.trim();
+  updateSettings({ onlineNick: typed, relayUrl });
+  const nick = typed || '蓝方';
+  onlineRoom.join({ code, role: 'blue', name: nick, relayUrl });
   refreshOnlineUI();
 });
 
@@ -894,7 +939,9 @@ document.getElementById('btn-copy-invite').addEventListener('click', async () =>
   const base = location.protocol.startsWith('http') && !location.hostname.includes('localhost')
     ? `${location.origin}${location.pathname}`
     : SHARE_BASE_URL;
-  const link = `${base}?room=${onlineRoom.code}`;
+  const link = onlineRoom.isCustomRelay && onlineRoom.relayUrl
+    ? `${base}?room=${onlineRoom.code}&relay=${encodeURIComponent(onlineRoom.relayUrl)}`
+    : `${base}?room=${onlineRoom.code}`;
   try {
     await navigator.clipboard.writeText(link);
     showEmoteToast('📋', '已复制邀请链接');
@@ -919,8 +966,15 @@ document.querySelectorAll('.emote-btn').forEach((btn) => {
   });
 });
 
-// Auto-open join dialog when opened from ?room=XXXXXX link
-const urlRoom = new URLSearchParams(location.search).get('room');
+// Auto-open join dialog when opened from ?room=XXXXXX (optional &relay=...) link
+const urlParams = new URLSearchParams(location.search);
+const urlRelay = normalizeRelayUrl(urlParams.get('relay') || '');
+if (urlRelay) {
+  updateSettings({ relayUrl: urlRelay });
+  inputRelayUrl.value = urlRelay;
+  relayConfigEl.open = true;
+}
+const urlRoom = urlParams.get('room');
 if (urlRoom && /^\d{6}$/.test(urlRoom)) {
   inputRoomCode.value = urlRoom;
   setTimeout(() => openOnlineDialog(), 250);

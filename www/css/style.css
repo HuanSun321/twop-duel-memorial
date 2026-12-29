@@ -36,6 +36,16 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
   overflow: hidden;
   overscroll-behavior: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+input, textarea {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 
 .hidden {
@@ -471,6 +481,10 @@ html, body {
   justify-content: flex-end;
   background: linear-gradient(135deg, #FF5C6C, #E8273B);
   border-bottom: 3px solid #B81A2C;
+}
+
+.hud-score.is-me {
+  box-shadow: 0 0 0 2.5px #FFD34D, 0 3px 8px rgba(30, 36, 54, 0.16);
 }
 
 .hud-dot {
@@ -1914,4 +1928,43 @@ html, body {
   18% { opacity: 1; transform: translate(-50%, -55%) scale(1.08); }
   75% { opacity: 1; transform: translate(-50%, -85%) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -115%) scale(0.9); }
+}
+
+.relay-config {
+  margin-top: 10px;
+  border: 1.5px solid #DFE7F4;
+  border-radius: 12px;
+  background: #F7F9FD;
+  overflow: hidden;
+}
+
+.relay-config summary {
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.relay-config summary::-webkit-details-marker {
+  display: none;
+}
+
+.relay-config-body {
+  padding: 0 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.relay-url-input {
+  font-size: 12px;
+  padding: 8px 10px;
+}
+
+.relay-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
 }

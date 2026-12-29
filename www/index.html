@@ -310,7 +310,7 @@
         <p class="dialog-desc">支持安卓 APK ↔ iPhone 网页版直接跨平台联机（16 款全支持）</p>
         <div class="form-row">
           <label for="input-online-nick">我的联机昵称</label>
-          <input id="input-online-nick" class="text-input" type="text" maxlength="8" placeholder="输入昵称" />
+          <input id="input-online-nick" class="text-input" type="text" maxlength="8" placeholder="选填，留空自动显示红方/蓝方" />
         </div>
         <button id="btn-create-room" class="btn-arcade btn-blue" type="button">
           <span class="btn-big">✨ 创建房间（我是房主）</span>
@@ -324,6 +324,13 @@
           <button id="btn-join-room" class="btn-arcade btn-green" type="button">加入</button>
         </div>
         <p id="online-error-msg" class="online-error hidden"></p>
+        <details id="relay-config" class="relay-config">
+          <summary>⚙️ 中转服务器设置（可选本机穿透 / 自建）</summary>
+          <div class="relay-config-body">
+            <input id="input-relay-url" class="text-input relay-url-input" type="url" placeholder="留空用默认云端；可填 wss:// 或 https:// 穿透地址" />
+            <div class="relay-hint">留空走默认云端；填入本机穿透或 Cloudflare Workers 地址后，复制邀请链接会自动带给朋友。</div>
+          </div>
+        </details>
       </div>
 
       <div id="online-connected" class="hidden">
