@@ -12,7 +12,7 @@ import {
 } from './store.js';
 import { audio, unlockAudio } from './audio.js';
 import { OnlineRoom, generateRoomCode, normalizeRelayUrl } from './net.js';
-import { SHARE_BASE_URL } from './netConfig.js';
+import { SHARE_BASE_URL, CF_RELAY_URL } from './netConfig.js';
 
 // Suppress accidental long-press context menu / selection popups on mobile (e.g. Xiaomi HyperOS/MIUI)
 function isEditableTarget(el) {
@@ -804,7 +804,7 @@ function refreshOnlineUI() {
     onlineConnText.textContent = connecting
       ? '正在连接联机服务…'
       : onlineRoom.peerConnected
-        ? (onlineRoom.isCustomRelay ? '双方已连线（本机/自定义中转）' : onlineRoom.transport === 'direct' ? '双方已连线（极速云端）' : '双方已连线！')
+        ? (onlineRoom.isCustomRelay ? '双方已连线（自定义/高速中转）' : '双方已连线（国内直连云端）')
         : '等待朋友输入房间号加入…';
 
     if (onlineRoom.role === 'red') {
@@ -868,6 +868,29 @@ onlineRoom.setUICallbacks({
   }
 });
 
+function syncRelayPresetUI() {
+  const raw = inputRelayUrl.value.trim();
+  const normalized = normalizeRelayUrl(raw);
+  const cfNorm = normalizeRelayUrl(CF_RELAY_URL);
+  document.querySelectorAll('[data-relay-preset]').forEach((btn) => {
+    const preset = btn.dataset.relayPreset;
+    const active = preset === 'supabase' ? raw === '' : (preset === 'cf' && normalized === cfNorm);
+    btn.classList.toggle('is-active', active);
+  });
+}
+
+document.querySelectorAll('[data-relay-preset]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    audio.tap();
+    const preset = btn.dataset.relayPreset;
+    inputRelayUrl.value = preset === 'cf' ? CF_RELAY_URL : '';
+    onlineErrEl.classList.add('hidden');
+    syncRelayPresetUI();
+  });
+});
+
+inputRelayUrl.addEventListener('input', syncRelayPresetUI);
+
 function openOnlineDialog() {
   const s = getSettings();
   if (!inputOnlineNick.value.trim()) {
@@ -879,6 +902,7 @@ function openOnlineDialog() {
   if (inputRelayUrl.value.trim()) {
     relayConfigEl.open = true;
   }
+  syncRelayPresetUI();
   refreshOnlineUI();
   dialogOnline.showModal();
 }
@@ -973,6 +997,7 @@ if (urlRelay) {
   updateSettings({ relayUrl: urlRelay });
   inputRelayUrl.value = urlRelay;
   relayConfigEl.open = true;
+  syncRelayPresetUI();
 }
 const urlRoom = urlParams.get('room');
 if (urlRoom && /^\d{6}$/.test(urlRoom)) {

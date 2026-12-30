@@ -1,4 +1,4 @@
-const CACHE_NAME = 'twop-duel-v5';
+const CACHE_NAME = 'twop-duel-v6';
 
 const ASSETS = [
   './',

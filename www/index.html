@@ -325,10 +325,14 @@
         </div>
         <p id="online-error-msg" class="online-error hidden"></p>
         <details id="relay-config" class="relay-config">
-          <summary>⚙️ 中转服务器设置（可选本机穿透 / 自建）</summary>
+          <summary>⚙️ 联机线路设置（默认国内直连云端）</summary>
           <div class="relay-config-body">
-            <input id="input-relay-url" class="text-input relay-url-input" type="url" placeholder="留空用默认云端；可填 wss:// 或 https:// 穿透地址" />
-            <div class="relay-hint">留空走默认云端；填入本机穿透或 Cloudflare Workers 地址后，复制邀请链接会自动带给朋友。</div>
+            <div class="relay-presets" role="group" aria-label="联机线路预设">
+              <button type="button" class="relay-preset-btn is-active" data-relay-preset="supabase">国内直连（默认）</button>
+              <button type="button" class="relay-preset-btn" data-relay-preset="cf">香港 Workers（需海外/代理）</button>
+            </div>
+            <input id="input-relay-url" class="text-input relay-url-input" type="url" placeholder="留空走国内直连云端；可填自定义 wss:// 或 https:// 地址" />
+            <div class="relay-hint">默认使用国内可直连云端（安卓 ↔ iPhone 通用）。若改用海外 Workers 或本机穿透，复制邀请链接会自动把线路同步给朋友。</div>
           </div>
         </details>
       </div>

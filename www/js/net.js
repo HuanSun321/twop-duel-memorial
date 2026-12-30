@@ -1,5 +1,7 @@
 import { SUPABASE_URL, SUPABASE_KEY, DEFAULT_RELAY_URL } from './netConfig.js';
 
+const CONNECT_TIMEOUT_MS = 10000;
+
 function supabaseWsEndpoint() {
   const host = SUPABASE_URL.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   return `wss://${host}/realtime/v1/websocket?apikey=${encodeURIComponent(SUPABASE_KEY)}&vsn=2.0.0`;
@@ -31,6 +33,7 @@ export class OnlineRoom {
     this.refSeq = 1;
     this.hbTimer = null;
     this.pingTimer = null;
+    this.connectTimer = null;
     this.rttMs = null;
     this.listeners = new Set();
     this.uiCallbacks = {};
@@ -99,9 +102,11 @@ export class OnlineRoom {
       return;
     }
     this.ws = ws;
+    this._startConnectTimeout(ws, '连接中转服务器超时，请检查网络或切换线路');
 
     ws.addEventListener('open', () => {
       if (this.ws !== ws) return;
+      this._clearConnectTimeout();
       this._setStatus('joined');
       this.send('hello', { role: this.role, name: this.name });
       this._startTimers();
@@ -143,13 +148,20 @@ export class OnlineRoom {
 
     ws.addEventListener('error', () => {
       if (this.ws !== ws) return;
-      this._setStatus('error', '自定义中转连接失败，请检查地址与隧道');
+      this._clearConnectTimeout();
+      this._setStatus(
+        'error',
+        this.isCustomRelay
+          ? '中转服务器连接失败，请检查地址或网络（海外节点需代理）'
+          : '云端联机连接失败，请检查网络后重试'
+      );
     });
 
     ws.addEventListener('close', () => {
       if (this.ws !== ws) return;
+      this._clearConnectTimeout();
       this._stopTimers();
-      if (!this.intentionalClose) {
+      if (!this.intentionalClose && this.status !== 'error') {
         this._setStatus('closed', '已断开联机');
       }
     });
@@ -166,6 +178,7 @@ export class OnlineRoom {
       return;
     }
     this.ws = ws;
+    this._startConnectTimeout(ws, '连接云端联机超时，请检查网络后重试');
 
     ws.addEventListener('open', () => {
       if (this.ws !== ws) return;
@@ -186,6 +199,7 @@ export class OnlineRoom {
       const [, ref, , event, payload] = frame;
 
       if (event === 'phx_reply' && ref === '1') {
+        this._clearConnectTimeout();
         if (payload && payload.status === 'ok') {
           this._setStatus('joined');
           this._rawSend([this.joinRef, this.nextRef(), this.topic, 'presence', {
@@ -244,13 +258,15 @@ export class OnlineRoom {
 
     ws.addEventListener('error', () => {
       if (this.ws !== ws) return;
-      this._setStatus('error', '网络波动，连接中断');
+      this._clearConnectTimeout();
+      this._setStatus('error', '云端联机连接失败，请检查网络后重试');
     });
 
     ws.addEventListener('close', () => {
       if (this.ws !== ws) return;
+      this._clearConnectTimeout();
       this._stopTimers();
-      if (!this.intentionalClose) {
+      if (!this.intentionalClose && this.status !== 'error') {
         this._setStatus('closed', '已断开联机');
       }
     });
@@ -345,7 +361,27 @@ export class OnlineRoom {
     }, 3000);
   }
 
+  _startConnectTimeout(ws, msg) {
+    this._clearConnectTimeout();
+    this.connectTimer = setTimeout(() => {
+      this.connectTimer = null;
+      if (this.ws !== ws || this.status !== 'connecting') return;
+      this.ws = null;
+      this._stopTimers();
+      try { ws.close(); } catch { /* ignore */ }
+      this._setStatus('error', msg);
+    }, CONNECT_TIMEOUT_MS);
+  }
+
+  _clearConnectTimeout() {
+    if (this.connectTimer) {
+      clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+  }
+
   _stopTimers() {
+    this._clearConnectTimeout();
     if (this.hbTimer) { clearInterval(this.hbTimer); this.hbTimer = null; }
     if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
   }

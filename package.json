@@ -1,6 +1,6 @@
 {
   "name": "twop-duel-memorial",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "双人对战 · 纪念版 — 纯净无广告、离线可玩的 16 合 1 双人同屏小游戏合集 (PWA + Capacitor Android)",
   "type": "module",

@@ -1958,6 +1958,31 @@ input, textarea {
   gap: 6px;
 }
 
+.relay-presets {
+  display: flex;
+  gap: 6px;
+}
+
+.relay-preset-btn {
+  flex: 1;
+  border: 1.5px solid #D4DFEF;
+  border-radius: 9px;
+  background: #EDF2FA;
+  color: #4B5670;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 6px 6px;
+  cursor: pointer;
+  line-height: 1.25;
+}
+
+.relay-preset-btn.is-active {
+  background: #FFFFFF;
+  border-color: #2575FF;
+  color: #1D5FE6;
+  box-shadow: 0 2px 5px rgba(37, 117, 255, 0.14);
+}
+
 .relay-url-input {
   font-size: 12px;
   padding: 8px 10px;
